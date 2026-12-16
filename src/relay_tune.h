@@ -19,6 +19,7 @@ extern "C" {
  *
  * Each voice (s, a, t, b) drives one GPIO with a 50% square wave from its own PWM slice.
  * Relays driven this way sing; disconnect anything the contacts switch first.
+ * Optionally, each voice also has an LED that changes state at each new note.
  */
 
 #define RELAY_TUNE_MIN_HZ       10
@@ -28,6 +29,7 @@ extern "C" {
 #define RELAY_TUNE_MAX_SEMITONES 36
 #define RELAY_TUNE_VOICE_NAMES  "satb"
 #define RELAY_TUNE_VOICE_COUNT  4
+#define RELAY_TUNE_NO_LED       0xffffffffu   ///< a voice without an LED, see \ref relay_tune_init_leds
 
 /*! \brief One note of a voice
  *  \ingroup relay_tune
@@ -87,6 +89,15 @@ typedef bool (*relay_tune_stop_fn)(void);
  */
 void relay_tune_init(const uint gpios[RELAY_TUNE_VOICE_COUNT], bool idle_high);
 
+/*! \brief Give voices LEDs, each changing state at each of its voice's notes and off otherwise
+ *  \ingroup relay_tune
+ *
+ * Optional; call after \ref relay_tune_init. The LEDs are driven high to light them.
+ * Panics if a GPIO doesn't exist, is given twice or is one of the voices' own.
+ * \param gpios LED GPIO for each voice, in s, a, t, b order, or \ref RELAY_TUNE_NO_LED for none
+ */
+void relay_tune_init_leds(const uint gpios[RELAY_TUNE_VOICE_COUNT]);
+
 /*! \brief Play a tune, returning when it ends or is stopped
  *  \ingroup relay_tune
  *
@@ -97,6 +108,7 @@ void relay_tune_init(const uint gpios[RELAY_TUNE_VOICE_COUNT], bool idle_high);
  * \param bpm tempo, \ref RELAY_TUNE_MIN_BPM to \ref RELAY_TUNE_MAX_BPM
  * \param semitones transposition on top of the tune's own, within +/- \ref RELAY_TUNE_MAX_SEMITONES
  * \param stop polled while playing, may be NULL
+ * All the LEDs (see \ref relay_tune_init_leds) are off when it returns.
  * \return \ref RELAY_TUNE_OK, \ref RELAY_TUNE_STOPPED or the reason it couldn't play
  */
 relay_tune_result_t relay_tune_play(const relay_tune_t *tune, const char *voices, uint bpm, int semitones,

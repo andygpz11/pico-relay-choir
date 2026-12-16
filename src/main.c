@@ -32,6 +32,19 @@
 #ifndef RELAY_TUNE_GPIO_B
 #define RELAY_TUNE_GPIO_B 18
 #endif
+// Each voice's LED, if it has one
+#ifndef RELAY_TUNE_LED_GPIO_S
+#define RELAY_TUNE_LED_GPIO_S RELAY_TUNE_NO_LED
+#endif
+#ifndef RELAY_TUNE_LED_GPIO_A
+#define RELAY_TUNE_LED_GPIO_A RELAY_TUNE_NO_LED
+#endif
+#ifndef RELAY_TUNE_LED_GPIO_T
+#define RELAY_TUNE_LED_GPIO_T RELAY_TUNE_NO_LED
+#endif
+#ifndef RELAY_TUNE_LED_GPIO_B
+#define RELAY_TUNE_LED_GPIO_B RELAY_TUNE_NO_LED
+#endif
 #ifndef RELAY_TUNE_IDLE_HIGH
 #define RELAY_TUNE_IDLE_HIGH 0
 #endif
@@ -45,6 +58,22 @@
 #define KEY_ESC 0x1b
 #define KEY_DEL 0x7f
 
+static const uint led_gpios[RELAY_TUNE_VOICE_COUNT] = {
+    RELAY_TUNE_LED_GPIO_S, RELAY_TUNE_LED_GPIO_A, RELAY_TUNE_LED_GPIO_T, RELAY_TUNE_LED_GPIO_B,
+};
+
+// e.g. "s on GPIO 20, b on GPIO 26", or "none"
+static void print_leds(void) {
+    bool any = false;
+    for (uint i = 0; i < RELAY_TUNE_VOICE_COUNT; i++) {
+        if (led_gpios[i] != RELAY_TUNE_NO_LED) {
+            printf("%s%c on GPIO %u", any ? ", " : "", RELAY_TUNE_VOICE_NAMES[i], led_gpios[i]);
+            any = true;
+        }
+    }
+    printf("%s\n", any ? "" : "none");
+}
+
 static void print_help(void) {
     printf("commands:\n"
            "  help                                show this\n"
@@ -53,8 +82,11 @@ static void print_help(void) {
            "      voices: any of %s (GPIOs %u, %u, %u, %u), default all\n"
            "      bpm: default the tune's own\n"
            "      semis: transposition from the tune's own pitch, default 0\n"
-           "the BOOTSEL button plays the next tune in turn, or stops the one playing\n",
+           "the BOOTSEL button plays the next tune in turn, or stops the one playing\n"
+           "each voice's LED, if it has one, changes at each of its notes and is off between tunes\n"
+           "LEDs: ",
            RELAY_TUNE_VOICE_NAMES, RELAY_TUNE_GPIO_S, RELAY_TUNE_GPIO_A, RELAY_TUNE_GPIO_T, RELAY_TUNE_GPIO_B);
+    print_leds();
 }
 
 // One complete play command per tune, ready to copy and paste
@@ -211,6 +243,7 @@ int main(void) {
         RELAY_TUNE_GPIO_S, RELAY_TUNE_GPIO_A, RELAY_TUNE_GPIO_T, RELAY_TUNE_GPIO_B,
     };
     relay_tune_init(gpios, RELAY_TUNE_IDLE_HIGH);
+    relay_tune_init_leds(led_gpios);
     printf("\nWelcome to pico-relay-choir: %u tunes, voices %s on GPIOs %u, %u, %u, %u; type help or press BOOTSEL\n",
            tunes_count, RELAY_TUNE_VOICE_NAMES, RELAY_TUNE_GPIO_S, RELAY_TUNE_GPIO_A, RELAY_TUNE_GPIO_T,
            RELAY_TUNE_GPIO_B);

@@ -14,9 +14,11 @@ pico_sdk_init()
 
 set(RELAY_TUNE_STDIO "usb" CACHE STRING "Console for the command line: usb or uart")
 set_property(CACHE RELAY_TUNE_STDIO PROPERTY STRINGS usb uart)
-# Default GPIOs (and so PWM slices) suit the original board; change them to suit yours
+# Default GPIOs (and so PWM slices) suit any Pico board; change them to suit yours
 set(RELAY_TUNE_GPIOS "12;14;16;18" CACHE STRING "GPIOs for voices s;a;t;b, each on its own PWM slice")
 option(RELAY_TUNE_IDLE_HIGH "Outputs rest high, e.g. for active-low relay boards" OFF)
+# No LEDs by default; any voices may have one
+set(RELAY_TUNE_LEDS "" CACHE STRING "LEDs as <voice>=<GPIO> pairs, e.g. b=28; empty for none")
 
 list(LENGTH RELAY_TUNE_GPIOS gpio_count)
 if (NOT gpio_count EQUAL 4)
@@ -48,6 +50,30 @@ list(GET RELAY_TUNE_GPIOS 1 gpio_a)
 list(GET RELAY_TUNE_GPIOS 2 gpio_t)
 list(GET RELAY_TUNE_GPIOS 3 gpio_b)
 
+set(led_definitions "")
+set(leds_voices "")
+set(leds_gpios "")
+foreach (led IN LISTS RELAY_TUNE_LEDS)
+    if (NOT led MATCHES "^([satb])=([0-9]+)$")
+        message(FATAL_ERROR "RELAY_TUNE_LEDS: '${led}' isn't <voice>=<GPIO>, with voice one of s, a, t, b")
+    endif()
+    set(voice ${CMAKE_MATCH_1})
+    set(gpio ${CMAKE_MATCH_2})
+    if (gpio GREATER gpio_max)
+        message(FATAL_ERROR "RELAY_TUNE_LEDS: '${gpio}' is not a GPIO on ${PICO_PLATFORM} (0 to ${gpio_max})")
+    endif()
+    if (voice IN_LIST leds_voices)
+        message(FATAL_ERROR "RELAY_TUNE_LEDS: voice ${voice} has two LEDs")
+    endif()
+    if (gpio IN_LIST RELAY_TUNE_GPIOS OR gpio IN_LIST leds_gpios)
+        message(FATAL_ERROR "RELAY_TUNE_LEDS: GPIO ${gpio} is used twice, or is also a voice's GPIO")
+    endif()
+    list(APPEND leds_voices ${voice})
+    list(APPEND leds_gpios ${gpio})
+    string(TOUPPER ${voice} voice)
+    list(APPEND led_definitions RELAY_TUNE_LED_GPIO_${voice}=${gpio})
+endforeach()
+
 set(relay_tune_sources
     src/button.c
     src/main.c
@@ -65,6 +91,7 @@ target_compile_definitions(pico_relay_choir PRIVATE
     RELAY_TUNE_GPIO_T=${gpio_t}
     RELAY_TUNE_GPIO_B=${gpio_b}
     RELAY_TUNE_IDLE_HIGH=$<BOOL:${RELAY_TUNE_IDLE_HIGH}>
+    ${led_definitions}
 )
 
 target_link_libraries(pico_relay_choir
@@ -83,6 +110,6 @@ else()
     message(FATAL_ERROR "RELAY_TUNE_STDIO must be usb or uart, got '${RELAY_TUNE_STDIO}'")
 endif()
 message(STATUS "pico_relay_choir: console ${RELAY_TUNE_STDIO}, GPIOs s;a;t;b = ${RELAY_TUNE_GPIOS}, "
-               "idle high ${RELAY_TUNE_IDLE_HIGH}")
+               "idle high ${RELAY_TUNE_IDLE_HIGH}, LEDs '${RELAY_TUNE_LEDS}'")
 
 pico_add_extra_outputs(pico_relay_choir)

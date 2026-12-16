@@ -20,6 +20,7 @@
 typedef struct {
     const relay_tune_voice_t *voice;
     uint gpio;
+    uint led;              // LED GPIO, or RELAY_TUNE_NO_LED
     uint idx;              // the next note to start
     uint64_t next_us;      // when this voice's next action is due
     uint64_t note_end_us;
@@ -29,6 +30,9 @@ typedef struct {
 
 static uint voice_gpios[RELAY_TUNE_VOICE_COUNT];
 static bool outputs_idle_high;
+static uint led_gpios[RELAY_TUNE_VOICE_COUNT] = {
+    RELAY_TUNE_NO_LED, RELAY_TUNE_NO_LED, RELAY_TUNE_NO_LED, RELAY_TUNE_NO_LED,
+};
 
 // Equal temperament, A4 = 440 Hz
 static float midi_to_hz(int midi) {
@@ -70,6 +74,14 @@ static void tone_stop(uint gpio) {
     pwm_set_enabled(pwm_gpio_to_slice_num(gpio), false);
 }
 
+static void leds_off(void) {
+    for (uint i = 0; i < RELAY_TUNE_VOICE_COUNT; i++) {
+        if (led_gpios[i] != RELAY_TUNE_NO_LED) {
+            gpio_put(led_gpios[i], false);
+        }
+    }
+}
+
 static const relay_tune_voice_t *find_voice(const relay_tune_t *tune, char name) {
     for (uint i = 0; i < tune->voice_count; i++) {
         if (tune->voices[i].name == name) {
@@ -106,7 +118,8 @@ static relay_tune_result_t setup_voices(const relay_tune_t *tune, const char *na
         if (slot == NULL) {
             return RELAY_TUNE_ERR_VOICE_UNKNOWN;
         }
-        uint gpio = voice_gpios[slot - RELAY_TUNE_VOICE_NAMES];
+        uint index = (uint) (slot - RELAY_TUNE_VOICE_NAMES);
+        uint gpio = voice_gpios[index];
         for (uint i = 0; i < n; i++) {
             if (vs[i].gpio == gpio) {
                 return RELAY_TUNE_ERR_VOICE_TWICE;
@@ -128,6 +141,7 @@ static relay_tune_result_t setup_voices(const relay_tune_t *tune, const char *na
         vs[n++] = (voice_state_t) {
                 .voice = voice,
                 .gpio = gpio,
+                .led = led_gpios[index],
         };
     }
     *count = n;
@@ -150,6 +164,26 @@ void relay_tune_init(const uint gpios[RELAY_TUNE_VOICE_COUNT], bool idle_high) {
         voice_gpios[i] = gpios[i];
         gpio_init(gpios[i]);
         gpio_put(gpios[i], idle_high);
+        gpio_set_dir(gpios[i], GPIO_OUT);
+    }
+}
+
+void relay_tune_init_leds(const uint gpios[RELAY_TUNE_VOICE_COUNT]) {
+    for (uint i = 0; i < RELAY_TUNE_VOICE_COUNT; i++) {
+        led_gpios[i] = gpios[i];
+        if (gpios[i] == RELAY_TUNE_NO_LED) {
+            continue;
+        }
+        if (gpios[i] >= NUM_BANK0_GPIOS) {
+            panic("relay_tune: there is no GPIO %u for an LED", gpios[i]);
+        }
+        for (uint j = 0; j < RELAY_TUNE_VOICE_COUNT; j++) {
+            if (gpios[i] == voice_gpios[j] || (j < i && gpios[i] == gpios[j])) {
+                panic("relay_tune: LED GPIO %u is used twice, or is also a voice's", gpios[i]);
+            }
+        }
+        gpio_init(gpios[i]);
+        gpio_put(gpios[i], false);
         gpio_set_dir(gpios[i], GPIO_OUT);
     }
 }
@@ -207,6 +241,9 @@ relay_tune_result_t relay_tune_play(const relay_tune_t *tune, const char *voices
             tone_stop(v->gpio);
         } else {
             tone_start(v->gpio, midi_to_hz(note->midi + semitones));
+            if (v->led != RELAY_TUNE_NO_LED) {
+                gpio_put(v->led, !gpio_get_out_level(v->led));
+            }
         }
         v->note_end_us = v->next_us + len_us;
         v->next_us = v->note_end_us;
@@ -221,6 +258,7 @@ relay_tune_result_t relay_tune_play(const relay_tune_t *tune, const char *voices
     for (uint i = 0; i < count; i++) {
         tone_stop(vs[i].gpio);
     }
+    leds_off();
     return result;
 }
 
